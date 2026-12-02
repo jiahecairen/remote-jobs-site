@@ -1,0 +1,72 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>远程职位</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f5f6f8,#101114);--panel:light-dark(#fff,#1a1c21);--line:light-dark(#e3e5ea,#2c2f37);--text:light-dark(#16181d,#e9eaee);--sub:light-dark(#6b7080,#9a9fad);--accent:#4f6ef7}
+*{box-sizing:border-box}body{font:14px/1.6 -apple-system,"PingFang SC",sans-serif;margin:0;background:var(--bg);color:var(--text)}
+header{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--line);padding:10px 16px calc(10px) 16px}
+.top{display:flex;gap:10px;flex-wrap:wrap;align-items:center}h1{font-size:16px;margin:0 6px 0 0;white-space:nowrap}main{padding:14px 16px;max-width:1280px;margin:0 auto}
+small{color:var(--sub)}button,select,input{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 12px}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}.bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center}input.w{flex:1;min-width:180px}
+.filters{margin:0 0 12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px}.filters>summary{cursor:pointer;font-weight:600}.filters .row{display:flex;gap:10px;margin-top:8px}.filters b{flex:0 0 64px;color:var(--sub);font-weight:500;padding-top:3px}
+.tab{border-radius:20px;padding:2px 11px;font-size:13px}.tab.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+#cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin-top:10px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;cursor:pointer;display:flex;flex-direction:column;gap:6px;transition:border-color .15s,transform .15s}.card:hover{border-color:var(--accent);transform:translateY(-1px)}
+.card h3{margin:0;font-size:15px;line-height:1.4}.card p{margin:0;color:var(--sub);font-size:13px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.tag{display:inline-block;border-radius:6px;background:light-dark(#eef0f4,#272a32);padding:0 7px;margin:0 4px 4px 0;font-size:12px}.y{background:#1f9254;color:#fff}.m{background:#b7791f;color:#fff}.n{background:#c0392b;color:#fff}
+pre{max-height:160px;overflow:auto;background:var(--bg);padding:8px;font-size:12px;white-space:pre-wrap;border-radius:8px}
+dialog{width:min(760px,94vw);max-height:90vh;border-radius:14px;border:1px solid var(--line);background:var(--panel);color:var(--text);padding:20px}dialog::backdrop{background:#0009}
+table{border-collapse:collapse;width:100%;margin:8px 0}td{border-bottom:1px solid var(--line);padding:6px;vertical-align:top}td:first-child{width:96px;color:var(--sub)}a{color:var(--accent)}
+body.static .local{display:none!important}@media(max-width:600px){header{position:static}.filters b{flex-basis:48px}#cards{grid-template-columns:1fr}}
+</style>
+<header><div class="top"><h1>远程 IT 职位</h1>
+<button class="primary local" id="run">立即采集</button><button class="local" id="intro">批量生成中文介绍</button><label class="local">自动 <select id="freq"><option value="0">关闭</option><option value="24">每天 9 点</option><option value="12">每 12 小时</option><option value="6">每 6 小时</option><option value="3">每 3 小时</option></select></label>
+<button class="local" id="publish">发布到手机</button><input class="w" id="q" placeholder="搜索标题、公司、中文介绍"><small id="st"></small></div></header>
+<main><details class="filters" id="fbox"><summary>筛选 <small id="count"></small></summary>
+<div class="row"><b>中国可否</b><span class="bar" id="tabs"></span></div><div class="row"><b>类别</b><span class="bar" id="cat"></span></div><div class="row"><b>来源</b><span class="bar" id="src"></span></div><div class="row"><b>进度</b><span class="bar" id="sf"></span></div>
+<div class="row"><b></b><button id="clear">清除筛选</button></div></details>
+<details class="filters local"><summary>公司招聘页（<span id="cn">0</span>）与运行日志</summary><div class="bar" style="margin-top:8px"><input class="w" id="curl" placeholder="招聘页网址：greenhouse.io / jobs.lever.co / jobs.ashbyhq.com"><button id="add">添加公司</button></div><div class="bar" id="cos" style="margin-top:8px"></div><pre id="log"></pre></details>
+<div id="cards"></div><p><button id="more">显示更多</button></p><small>判断由规则和本地模型给出，投递前以原文为准。投递由你手动完成。</small></main><dialog id="dlg"></dialog>
+<script>
+const S=["新发现", "感兴趣", "已投递", "面试中", "放弃"],CATS=["Java", "Kotlin", "Python", "后端/平台", "全栈", "游戏", "前端/移动", "数据/AI", "运维/安全/测试", "其他IT"];const $=id=>document.getElementById(id);
+const el=(t,txt,cls)=>{const n=document.createElement(t);if(txt!=null)n.textContent=txt;if(cls)n.className=cls;return n};
+const STATIC=location.port!=="47822";let DATA=null;if(STATIC)document.body.classList.add("static");
+const api=async(p,b)=>{if(STATIC){if(!DATA)DATA=await(await fetch("data.json",{cache:"no-cache"})).json();if(p==="/list")return DATA.jobs;if(p.startsWith("/job?url="))return DATA.jobs.find(r=>r.url===decodeURIComponent(p.slice(9)));return{}}const r=await fetch(p,b?{method:"POST",headers:{"X-J":"1"},body:JSON.stringify(b)}:{headers:{"X-J":"1"}});const j=await r.json();if(!r.ok)alert(j.error||"操作失败");return j};
+const GROUPS=[["明确可以",["可以"],"y"],["不确定",["待确认"],"m"],["明确不可以",["限其他地区","排除中国"],"n"]];
+let rows=[],last="",limit=60,open=null;
+const saved=JSON.parse(localStorage.getItem("filters")||"null")||{grp:["明确可以"],cat:[],src:[],sf:[]};     // 每组可多选；一个都不选=不限
+const F=Object.fromEntries(Object.entries(saved).map(([k,v])=>[k,new Set(v)]));
+const G=v=>GROUPS.find(g=>g[1]&&g[1].includes(v))||GROUPS[1];
+const info_=r=>{try{return JSON.parse(r.intro||"null")}catch{return null}};
+const cats=r=>(r.cats||"").split(",").filter(Boolean);
+function match(r,skip){const k=$("q").value.toLowerCase();return (skip==="grp"||!F.grp.size||F.grp.has(G(r.verdict)[0]))&&(skip==="cat"||!F.cat.size||cats(r).some(c=>F.cat.has(c)))&&(skip==="src"||!F.src.size||F.src.has(r.source))&&(skip==="sf"||!F.sf.size||F.sf.has(r.status))&&(r.title+r.company+(r.intro||"")).toLowerCase().includes(k)}
+function chips(id,key,values,test){const base=rows.filter(r=>match(r,key));$(id).replaceChildren(...values.map(v=>{const b=el("button",v+" "+base.filter(r=>test(r,v)).length,"tab"+(F[key].has(v)?" on":""));b.setAttribute("aria-pressed",F[key].has(v));
+ b.onclick=()=>{F[key].has(v)?F[key].delete(v):F[key].add(v);limit=60;draw()};return b}))}
+function draw(){localStorage.setItem("filters",JSON.stringify(Object.fromEntries(Object.entries(F).map(([k,v])=>[k,[...v]]))));
+ chips("tabs","grp",GROUPS.map(g=>g[0]),(r,v)=>G(r.verdict)[0]===v);chips("cat","cat",CATS,(r,v)=>cats(r).includes(v));
+ chips("src","src",[...new Set([...rows.map(r=>r.source),...F.src])].sort(),(r,v)=>r.source===v);if(!STATIC)chips("sf","sf",S,(r,v)=>r.status===v);else{F.sf.clear();$("sf").parentElement.hidden=true}
+ const v=rows.filter(r=>match(r));$("count").textContent=v.length+" 个";$("more").hidden=v.length<=limit;
+ $("cards").replaceChildren(...v.slice(0,limit).map(r=>{const i=info_(r),g=G(r.verdict),c=el("div",null,"card");const head=el("div");head.append(el("span",g[0],"tag "+g[2]));if(r.status)head.append(el("span",r.status,"tag"));c.append(head);c.append(el("h3",(i&&i.title_cn)||r.title),el("div",r.company+(r.location?" · "+r.location.slice(0,40):"")));
+  c.append(el("p",(i&&i.summary)||"（还没有中文介绍）"));const t=el("div");(r.cats||"").split(",").filter(Boolean).forEach(x=>t.append(el("span",x,"tag")));c.append(t);c.onclick=()=>detail(r.url);return c}))}
+function row(tb,k,v){if(Array.isArray(v))v=v.join("；");const tr=el("tr");tr.append(el("td",k),el("td",v||"未写明"));tb.append(tr)}
+async function detail(url){const r=await api("/job?url="+encodeURIComponent(url));open=url;const d=$("dlg"),i=info_(r),g=G(r.verdict);d.replaceChildren();
+ const x=el("button","关闭");x.onclick=()=>{open=null;d.close()};d.append(x,el("h3",(i&&i.title_cn)||r.title),el("small",r.title),el("br"),el("span",g[0],"tag "+g[2]));
+ d.append(el("h4","中文工作介绍"));
+ if(i){d.append(el("p",i.summary));const tb=el("table");row(tb,"主要职责",i.duties);row(tb,"任职要求",i.requirements);row(tb,"技术栈",i.stack);row(tb,"经验",i.experience);row(tb,"英语要求",i.english);row(tb,"时区",i.timezone);row(tb,"雇佣方式",i.employment);row(tb,"薪资",i.salary||r.salary);d.append(tb,el("small","由本地模型根据原文生成，可能有误，以原文为准。"))}
+ else if(!STATIC){const b=el("button","生成中文介绍");b.onclick=async()=>{b.disabled=true;b.textContent="生成中…";const j=await api("/intro_one",{url});if(j.ok){await refresh(true);detail(url)}else{b.disabled=false;b.textContent="生成中文介绍"}};d.append(b)}
+ else d.append(el("p","还没有中文介绍"));
+ d.append(el("h4","职位参数"));const tb=el("table");row(tb,"公司",r.company);row(tb,"地区字段",r.location);row(tb,"中国可否",r.verdict);row(tb,"判断依据",r.evidence);row(tb,"提醒",r.warn||"无");row(tb,"类别",r.cats);row(tb,"薪资字段",r.salary);row(tb,"来源",r.source);row(tb,"发布日期",r.date);row(tb,"发现时间",r.found);d.append(tb);
+ const s=el("select");S.forEach(v=>s.append(el("option",v)));s.value=r.status;s.onchange=()=>api("/set",{url,status:s.value}).then(()=>refresh(true));
+ const a=el("a","打开原文投递 ↗");a.href=/^https?:/.test(r.url)?r.url:"#";a.target="_blank";a.rel="noopener";const bar=el("div",null,"bar");if(!STATIC)bar.append(el("span","进度"),s);bar.append(a);d.append(bar);
+ if(r.text){const det=el("details");det.append(el("summary","查看原文摘录"),el("p",r.text));d.append(det)}
+ if(!d.open)d.showModal()}
+async function refresh(force){if(STATIC){rows=await api("/list");$("st").textContent="更新于 "+DATA.updated;draw();return}const i=await api("/info");$("st").textContent=(i.busy?"任务运行中… ":"")+(i.hasKey?"":"（未读到 oMLX 密钥，不能生成中文介绍）")+` 中文介绍 ${i.intros}/${i.total}`;$("run").disabled=i.busy;$("intro").disabled=i.busy||!i.hasKey;
+ if(document.activeElement!==$("freq"))$("freq").value=i.hours;$("log").textContent=i.log;$("cn").textContent=i.companies.length;
+ $("cos").replaceChildren(...i.companies.map(c=>{const b=el("button",c.slug+" ✕");b.onclick=()=>confirm("移除 "+c.slug+"？")&&api("/company",{remove:c.slug}).then(()=>refresh());return b}));
+ const key=i.total+":"+i.intros;if(key!==last||force){last=key;rows=await api("/list");draw()}}
+$("run").onclick=()=>api("/run",{}).then(()=>refresh());$("intro").onclick=()=>api("/intro_all",{}).then(()=>refresh());
+$("freq").onchange=()=>api("/schedule",{hours:+$("freq").value}).then(()=>{$("freq").blur();refresh()});
+$("add").onclick=()=>api("/company",{add:$("curl").value}).then(()=>{$("curl").value="";refresh()});
+$("clear").onclick=()=>{Object.values(F).forEach(x=>x.clear());$("q").value="";limit=60;draw()};$("q").oninput=()=>{limit=60;draw()};$("more").onclick=()=>{limit+=60;draw()};
+$("publish").onclick=()=>api("/publish",{}).then(()=>refresh());
+$("fbox").open=window.innerWidth>700;
+refresh(true);if(!STATIC)setInterval(()=>refresh(),5000);
+</script></html>
